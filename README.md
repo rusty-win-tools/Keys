@@ -44,11 +44,18 @@ Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win
 
 ## Sound and privacy
 
-Effects respond only to edits inside the focused pad and the explicit preview buttons. Paste, navigation and typing elsewhere do not trigger sounds. No global hooks, recording, keystroke logs, network requests or sound packs. The audio worker receives only a generic tap category and synthesis settings, never letters or pad text.
+Effects respond only to edits inside the focused pad and the explicit preview buttons. Paste, navigation and typing elsewhere do not trigger sounds. No global hooks, recording, keystroke logs or sound packs. Only optional app updates make network requests. The audio worker receives only a generic tap category and synthesis settings, never letters or pad text.
 
 Keys saves the current controls, named presets and appearance under `%LOCALAPPDATA%\Rusty\Keys.WinUI`. Copying text yourself puts it on the Windows clipboard. This is not a secure editor.
 
 Audio is generated in memory and mixed through Windows shared-mode WASAPI on the default multimedia output. Latency depends on the device; Bluetooth can be slower. If output fails, check Windows Sound, select a working default device, click **Retry on next tap**, then try **Tap**. You can keep writing with visuals alone.
+
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
 
 ## Worksets and offline guide
 
