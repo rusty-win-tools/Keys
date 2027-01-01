@@ -19,8 +19,9 @@ public sealed partial class MainWindow
     private readonly Slider volume = new(), accents = new(), pitch = new(), release = new(), strength = new(), trail = new();
     private readonly CheckBox mute = new() { Content = "Mute", IsEnabled = false };
     private readonly CheckBox reduced = new() { Content = "Reduce motion", IsEnabled = false };
-    private readonly TextBlock soundState = Caption("Loading design…"), character = Caption(""), count = Caption("");
-    private readonly StackPanel presets = new() { Spacing = 10 };
+    private readonly TextBlock soundState = Caption("Loading design…"), character = Caption(""), count = RustyUi.Cell("", true, true);
+    private readonly StackPanel presets = new() { Spacing = 8 };
+    private readonly TextBlock currentDesign = Caption("");
     private readonly TextBox presetName = new() { PlaceholderText = "Preset name", MaxLength = 40 };
     private readonly TextBox pad = new()
     {
@@ -33,7 +34,6 @@ public sealed partial class MainWindow
     private readonly bool systemReduced = !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
     private readonly Dictionary<string, string> voices = [];
     private readonly Button clearPad = new() { Content = "Clear…", IsEnabled = false };
-    private readonly StackPanel mixControls = new() { Spacing = 12 };
     private readonly StackPanel effectControls = new() { Spacing = 8 };
     private readonly Button retry = new() { Content = "Retry", Visibility = Visibility.Collapsed };
     private readonly Button temporary = new() { Content = "Temporary only", Visibility = Visibility.Collapsed };
@@ -90,25 +90,18 @@ public sealed partial class MainWindow
             }
             RefreshActions();
         });
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { temporary, retry, reduced, mute, save } };
+        var commands = RustyUi.Toolbar(temporary, retry, reduced, mute, save);
         var studioPad = new Border();
         var writingPad = new Border();
         var editor = BuildPad();
-        var studio = new Grid { ColumnSpacing = 16 };
-        studio.ColumnDefinitions.Add(new());
-        studio.ColumnDefinitions.Add(new() { Width = new(302) });
-        studio.Children.Add(studioPad);
-        var controls = BuildMixer();
-        Grid.SetColumn(controls, 1);
-        studio.Children.Add(controls);
         Task OpenPad(Border slot)
         {
             if (editor.Parent is Border previous) previous.Child = null;
             slot.Child = editor;
             return EnsureLoadedAsync();
         }
-        AddPage("Studio", "\uE790", studio, () => OpenPad(studioPad), commands);
-        AddPage("Writing pad", "\uE70F", writingPad, () => OpenPad(writingPad), commands);
+        AddPage("Studio", "\uE790", PadPage(studioPad, BuildMixer()), () => OpenPad(studioPad), commands);
+        AddPage("Writing pad", "\uE70F", PadPage(writingPad), () => OpenPad(writingPad), commands);
         AddPage("Presets", "\uE8B7", BuildPresets(), RefreshPresetsAsync, commands);
         AddAccelerator(VirtualKey.L, VirtualKeyModifiers.Control, () =>
         {
@@ -133,17 +126,38 @@ public sealed partial class MainWindow
     {
         var button = IconButton("\uE765", "Keyboard shortcuts (F1)");
         button.Margin = new(6);
-        button.Flyout = new Flyout { Content = new StackPanel { Spacing = 10, Children = {
-            Heading("Shortcuts"), new TextBlock { Text = "Ctrl+1–3   Switch pages\nCtrl+L   Focus writing pad\nCtrl+M   Toggle mute\nCtrl+S   Name a preset, not the writing\nCtrl+B   Toggle navigation\nCtrl+Alt+J   Worksets and guide" } } } };
+        var keys = new StackPanel { Spacing = 8, Children = { Heading("Shortcuts") } };
+        foreach (var (chord, action) in new[] {
+            ("Ctrl+1–3", "Switch pages"), ("Ctrl+L", "Focus the writing pad"), ("Ctrl+M", "Toggle mute"),
+            ("Ctrl+S", "Name a preset, not the writing"), ("Ctrl+B", "Toggle navigation"), ("Ctrl+Alt+J", "Worksets and guide") })
+            keys.Children.Add(RustyUi.Cells((RustyUi.Badge(chord), 1),
+                (new TextBlock { Text = action, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 2)));
+        button.Flyout = new Flyout { Content = new ScrollViewer { Content = keys, MaxHeight = 360 } };
         Navigation.PaneFooter = button;
         AddAccelerator(VirtualKey.F1, VirtualKeyModifiers.None, () => button.Flyout.ShowAt(button));
     }
 
+    private static ScrollViewer PadPage(Border slot, ScrollViewer? controls = null)
+    {
+        const double split = 742;
+        var page = new ScrollViewer { Content = controls == null ? slot : RustyUi.Pair(slot, controls, split, 1.8) };
+        page.SizeChanged += (_, e) =>
+        {
+            bool stacked = controls != null && e.NewSize.Width < split;
+            slot.Height = Math.Max(402, e.NewSize.Height * (stacked ? .76 : 1));
+            if (controls == null) return;
+            // Keep the pad in view while mixing. When stacked, scroll both sections as one page.
+            controls.MaxHeight = stacked ? double.PositiveInfinity : slot.Height;
+            controls.VerticalScrollMode = stacked ? ScrollMode.Disabled : ScrollMode.Auto;
+        };
+        return page;
+    }
+
     private FrameworkElement BuildPad()
     {
-        var area = new Grid { RowSpacing = 10, MinHeight = 342 };
+        var area = new Grid { RowSpacing = 10 };
         for (int i = 0; i < 5; i++)
-            area.RowDefinitions.Add(new() { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            area.RowDefinitions.Add(new() { Height = i == 3 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         void Add(int row, FrameworkElement element)
         {
             Grid.SetRow(element, row);
@@ -156,6 +170,7 @@ public sealed partial class MainWindow
             pad.Text = "";
             pad.ClearUndoRedoHistory();
             strip.Reset();
+            pad.Focus(FocusState.Programmatic);
         });
         void CancelStroke()
         {
@@ -163,8 +178,9 @@ public sealed partial class MainWindow
             nextStrike = null;
         }
         soundState.VerticalAlignment = VerticalAlignment.Center;
+        soundState.TextWrapping = TextWrapping.Wrap;
         ToolTipService.SetToolTip(pad, "Ctrl+L focuses the pad. Ctrl+M mutes. Ctrl+S saves a design only.");
-        Add(0, Row(Heading("Pad"), soundState, clearPad));
+        Add(0, Row(new FontIcon { Glyph = "\uE765", FontSize = 16 }, soundState, clearPad));
         Add(1, strip.Surface);
         AutomationProperties.SetName(pad, "Writing pad, in memory only");
         ScrollViewer.SetVerticalScrollBarVisibility(pad, ScrollBarVisibility.Auto);
@@ -207,26 +223,26 @@ public sealed partial class MainWindow
         }
         pad.TextChanged += (_, _) => Count();
         Count();
-        Add(2, pad);
-        Add(3, Row(new FontIcon { Glyph = "\uE72E", FontSize = 14 }, Caption("Not saved. Copy before closing."), count));
-        var buttons = new Grid { ColumnSpacing = 6 };
+        Add(3, pad);
+        var privacy = Caption("Not saved. Copy before closing.");
+        privacy.TextWrapping = TextWrapping.Wrap;
+        Add(4, Row(new FontIcon { Glyph = "\uE72E", FontSize = 14 }, privacy, count));
+        var buttons = new List<FrameworkElement>();
         foreach (var kind in new[] { "Tap", "Space", "Enter", "Erase" })
         {
-            buttons.ColumnDefinitions.Add(new());
             var button = ActionButton(kind, () => StrikeAsync(kind), kind == "Tap");
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Padding = new(4, 6, 4, 6);
-            AutomationProperties.SetName(button, $"Preview {kind} without changing text");
-            Grid.SetColumn(button, buttons.ColumnDefinitions.Count - 1);
-            buttons.Children.Add(button);
+            string help = $"Preview {kind} without changing text";
+            AutomationProperties.SetName(button, help);
+            ToolTipService.SetToolTip(button, help);
+            buttons.Add(button);
         }
-        Add(4, buttons);
-        var view = new ScrollViewer { Content = Card(area) };
-        view.SizeChanged += (_, e) => area.Height = Math.Max(area.MinHeight, e.NewSize.Height - 36);
-        return view;
+        Add(2, RustyUi.Tiles(buttons, 72));
+        return Card(area);
     }
 
-    private FrameworkElement BuildMixer()
+    private ScrollViewer BuildMixer()
     {
         FrameworkElement Dial(string title, Slider slider, int min, int max, string suffix, int step = 1)
         {
@@ -234,11 +250,13 @@ public sealed partial class MainWindow
             slider.Maximum = max;
             slider.StepFrequency = step;
             AutomationProperties.SetName(slider, title);
-            var value = Caption("");
+            var value = RustyUi.Cell("", true);
             void Readout() => value.Text = $"{slider.Value:0}{suffix}";
             Readout();
             slider.ValueChanged += async (_, _) => { Readout(); await GuardAsync(DesignChangedAsync); };
-            return new StackPanel { Children = { Row(new TextBlock { Text = title }, new Border(), value), slider } };
+            var caption = Caption(title);
+            caption.TextWrapping = TextWrapping.Wrap;
+            return new StackPanel { Children = { Row(new Grid(), caption, value), slider } };
         }
         foreach (var swatch in StrikeStrip.Palette)
         {
@@ -267,12 +285,10 @@ public sealed partial class MainWindow
             reduced.Content = "Reduced by Windows";
             reduced.IsEnabled = false;
         }
-        var hint = Caption("Reduced motion replaces animations with a stationary input indicator.");
+        var hint = Caption("Reduce motion shows a stationary indicator instead of animations.");
         hint.TextWrapping = TextWrapping.Wrap;
         var visuals = new StackPanel { Spacing = 8, Children = { Heading("Visuals"), effect, effectControls, hint } };
-        mixControls.Children.Add(Card(sound));
-        mixControls.Children.Add(Card(visuals));
-        mixer.Content = mixControls;
+        mixer.Content = RustyUi.Pair(Card(sound), Card(visuals), 564);
         return new ScrollViewer { Content = mixer };
     }
 
@@ -289,7 +305,7 @@ public sealed partial class MainWindow
         savePreset.Click += async (_, _) => await GuardAsync(() => PresetAsync("save", presetName.Text));
         enableSaving.Click += async (_, _) => await GuardAsync(() => PresetAsync("recover", ""));
         storage.ActionButton = enableSaving;
-        var note = Caption("Save sound and visuals only. Presets never include pad text, mute or reduced motion.");
+        var note = Caption("Presets include sound and visuals only. Pad text, mute and reduced motion stay separate.");
         note.TextWrapping = TextWrapping.Wrap;
         var folder = ActionButton("Open data folder", async () =>
         {
@@ -298,13 +314,66 @@ public sealed partial class MainWindow
                 Notify("Unable to open the design folder.", InfoBarSeverity.Warning);
         });
         var reload = ActionButton("Reload designs…", () => PresetAsync("reload", ""));
-        var form = Card(new StackPanel
+        currentDesign.TextWrapping = TextWrapping.Wrap;
+        var form = new StackPanel
         {
-            Spacing = 10, Children = { Heading("Keep the current design"), note, storage,
-                Row(new FontIcon { Glyph = "\uE74E" }, presetName, savePreset),
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { folder, reload } } }
-        });
-        return new ScrollViewer { Content = new StackPanel { Spacing = 16, Children = { form, presets } } };
+            Spacing = 8, Children = { Heading("New preset"), Row(new FontIcon { Glyph = "\uE74E" }, presetName, savePreset), note }
+        };
+        var mix = RustyUi.Inset(new StackPanel { Spacing = 6, Children = { Label("Current design"), currentDesign } });
+        var library = new StackPanel
+        {
+            Spacing = 12, Children = { RustyUi.Toolbar(Heading("Library"), folder, reload), presets }
+        };
+        return new ScrollViewer { Content = new StackPanel
+        {
+            Spacing = 12, Children = { storage, Card(RustyUi.Pair(form, mix, 670, 1.16)), Card(library) }
+        } };
+    }
+
+    private void DrawPresets(JsonElement items, JsonElement active)
+    {
+        presets.Children.Clear();
+        if (items.GetArrayLength() == 0)
+        {
+            presets.Children.Add(RustyUi.Empty("\uE8B7", "No presets yet", "Tune your sound in Studio, then name the design above."));
+            return;
+        }
+
+        Grid Line(FrameworkElement title, string voiceName, string level, string tone, string visual, Panel? actions = null)
+        {
+            bool header = actions == null;
+            var columns = RustyUi.Cells((title, 2.2), (RustyUi.Cell(voiceName, muted: header), 1),
+                (RustyUi.Cell(level, true, header), 1), (RustyUi.Cell(tone, true, header), .9),
+                (RustyUi.Cell(visual, muted: header), 1));
+            columns.VerticalAlignment = VerticalAlignment.Center;
+            return RustyUi.Pair(columns, actions ?? new Grid(), 688, 1.65);
+        }
+        var header = RustyUi.Inset(Line(Caption("Name"), "Voice", "Volume", "Pitch", "Effect"));
+        header.Padding = new(8, 5, 8, 5);
+        presets.Children.Add(header);
+        foreach (var item in items.EnumerateArray())
+        {
+            string name = item.GetProperty("name").GetString() ?? "";
+            var d = item.GetProperty("design");
+            var title = new StackPanel { Spacing = 2 };
+            title.Children.Add(new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap });
+            if (JsonElement.DeepEquals(d, active)) title.Children.Add(RustyUi.Badge("Current"));
+            var details = $"{name}\n{d.GetProperty("accents")}% accents, {d.GetProperty("release")}% release\n" +
+                $"{StrikeStrip.Palette[d.GetProperty("color").GetInt32()].Name}, {d.GetProperty("strength")}% intensity, {d.GetProperty("trail")} ms trail";
+            Button Command(string text, string op)
+            {
+                var button = ActionButton(text, () => PresetAsync(op, name, d));
+                AutomationProperties.SetName(button, $"{text} {name}");
+                if (op == "apply") AutomationProperties.SetHelpText(button, details);
+                return button;
+            }
+            var actions = RustyUi.Toolbar(Command("Apply", "apply"), Command("Replace…", "replace"), Command("Delete…", "delete"));
+            var line = Line(title, d.GetProperty("profile").ToString(), $"{d.GetProperty("volume")}%",
+                $"{d.GetProperty("pitch")} st", d.GetProperty("effect").ToString(), actions);
+            line.Margin = new(8, 2, 8, 2);
+            ToolTipService.SetToolTip(title, details);
+            presets.Children.Add(line);
+        }
     }
 
     private void RefreshActions()
@@ -418,26 +487,7 @@ public sealed partial class MainWindow
             strength.Value = design.GetProperty("strength").GetInt32();
             trail.Value = design.GetProperty("trail").GetInt32();
             RefreshPreview();
-            presets.Children.Clear();
-            foreach (var preset in settings.GetProperty("presets").EnumerateArray())
-            {
-                var name = preset.GetProperty("name").GetString() ?? "";
-                var d = preset.GetProperty("design");
-                var summary = Caption($"{d.GetProperty("profile")}  ·  {d.GetProperty("volume")}%  ·  {d.GetProperty("pitch")} st  ·  {d.GetProperty("effect")}");
-                var label = new StackPanel { Spacing = 4, Children = { Label(name), summary } };
-                if (JsonElement.DeepEquals(d, design)) label.Children.Add(Caption("Current design"));
-                ToolTipService.SetToolTip(label, $"{name}\n{d.GetProperty("accents")}% accents, {d.GetProperty("release")}% release, {d.GetProperty("strength")}% intensity, {d.GetProperty("trail")} ms trail");
-                var actions = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 6,
-                    Children = { ActionButton("Apply", () => PresetAsync("apply", name, d), true),
-                        ActionButton("Replace…", () => PresetAsync("replace", name, d)),
-                        ActionButton("Delete…", () => PresetAsync("delete", name, d)) }
-                };
-                presets.Children.Add(Card(Row(new FontIcon { Glyph = "\uE8D6" }, label, actions)));
-            }
-            if (presets.Children.Count == 0)
-                presets.Children.Add(Caption("No presets yet. Tune the Studio controls, then give your mix a name."));
+            DrawPresets(settings.GetProperty("presets"), design);
             ready = true;
             RefreshActions();
         }
@@ -448,9 +498,14 @@ public sealed partial class MainWindow
     {
         string name = voice.SelectedItem as string ?? "";
         character.Text = voices.GetValueOrDefault(name, "");
-        soundState.Text = audioFailed ? "Output unavailable" :
-            mute.IsChecked == true ? $"{name}  ·  Muted" : $"{name}  ·  {volume.Value:0}%";
         var mode = effect.SelectedItem as string ?? "Off";
+        string output = audioFailed ? "Output unavailable" : mute.IsChecked == true ? "Muted" : $"{volume.Value:0}%";
+        string visual = mode == "Off" ? "Effects off" : reduced.IsChecked == true ? "Stationary" : mode;
+        soundState.Text = $"{name}  ·  {output}  ·  {visual}";
+        currentDesign.Text = $"{name}  ·  {volume.Value:0}% volume  ·  {pitch.Value:0} st\n" +
+            $"{accents.Value:0}% accents  ·  {release.Value:0}% release\n" +
+            (mode == "Off" || color.SelectedIndex < 0 ? "Effects off" :
+                $"{mode}  ·  {StrikeStrip.Palette[color.SelectedIndex].Name}  ·  {strength.Value:0}%  ·  {trail.Value:0} ms");
         effectControls.Visibility = ShowIf(mode != "Off");
         strip.Configure(mode, color.SelectedIndex, strength.Value / 100, trail.Value, reduced.IsChecked == true);
     }
